@@ -111,6 +111,37 @@ async function send(){
 $("send").onclick = send;
 $("input").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } };
 $("clear").onclick = () => { history = []; $("chat").textContent = ""; hello(); };
+</script> <script>
+(() => {
+  const input = document.getElementById("input");
+  const chat = document.getElementById("chat");
+  const btn = document.createElement("button");
+  btn.textContent = "Image";
+  document.querySelector("footer").appendChild(btn);
+
+  btn.onclick = () => {
+    const prompt = input.value.trim();
+    if (!prompt) { input.placeholder = "Describe a picture, then tap Image"; return; }
+
+    const box = document.createElement("div");
+    box.className = "msg";
+    box.textContent = "Creating image: " + prompt;
+    chat.appendChild(box);
+
+    const img = new Image();
+    img.alt = prompt;
+    img.style.cssText = "display:block;width:100%;border-radius:12px";
+    img.onload = () => { box.appendChild(img); chat.scrollTop = chat.scrollHeight; };
+    img.onerror = () => { box.textContent = "No image came back. The service may be busy or may have changed. Try again in a minute."; };
+    img.src = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt)
+      + "?width=768&height=768&seed=" + Date.now() % 100000;
+
+    input.value = "";
+    chat.scrollTop = chat.scrollHeight;
+    btn.disabled = true;
+    setTimeout(() => btn.disabled = false, 15000);
+  };
+})();
 </script>
 </body>
 </html>
