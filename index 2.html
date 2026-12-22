@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amie AI</title>
+<style>
+:root{--bg:#eef3ff;--card:#fff;--ink:#17204a;--mine:#2f45c5;--pop:#ffcf4a}
+@media(prefers-color-scheme:dark){:root{--bg:#10152e;--card:#1c2346;--ink:#eef1ff;--mine:#5468e8}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;max-width:720px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px}
+h1{font-size:1.5rem;margin:0}
+h1::before{content:"";display:inline-block;width:18px;height:18px;border-radius:50% 50% 4px 50%;background:var(--pop);margin-right:8px}
+button,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:2px solid transparent;border-radius:14px;padding:10px 14px}
+button{cursor:pointer}
+.go{background:var(--pop);color:#17204a;font-weight:700}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--mine)}
+#chat{flex:1;overflow-y:auto;padding:8px 16px;display:flex;flex-direction:column;gap:10px}
+.msg{background:var(--card);padding:10px 14px;border-radius:18px 18px 18px 4px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere;align-self:flex-start}
+.me{align-self:flex-end;background:var(--mine);color:#fff;border-radius:18px 18px 4px 18px}
+#setup{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px}
+#status{width:100%;font-size:.85rem;margin:0}
+footer{display:flex;gap:8px;padding:12px 16px}
+textarea{flex:1;resize:none;min-width:0}
+</style>
+</head>
+<body>
+<header><h1>Amie AI</h1><button id="clear">New chat</button></header>
+<main id="chat" aria-live="polite"></main>
+<div id="setup">
+  <select id="model" aria-label="Choose a model">
+    <option value="SmolLM2-360M-Instruct">Light (faster)</option>
+    <option value="Llama-3.2-1B-Instruct">Smarter (bigger download)</option>
+  </select>
+  <button id="load" class="go">Start Amie</button>
+  <p id="status">First start downloads the model, so use Wi-Fi. No sign-up, no credits.</p>
+</div>
+<footer>
+  <textarea id="input" rows="1" placeholder="Message Amie" aria-label="Message"></textarea>
+  <button id="send" class="go" disabled>Send</button>
+</footer>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const system = {role:"system", content:"You are Amie, a friendly, honest assistant. Keep answers short and clear. Say when you are not sure."};
+let engine, busy = false, history = [];
+
+function bubble(text, mine){
+  const d = document.createElement("div");
+  d.className = "msg" + (mine ? " me" : "");
+  d.textContent = text;
+  $("chat").appendChild(d);
+  $("chat").scrollTop = $("chat").scrollHeight;
+  return d;
+}
+const hello = () => bubble("Hi, I'm Amie. Tap Start Amie, then ask me anything. I can make mistakes, so check important facts.");
+hello();
+
+$("load").onclick = async () => {
+  if (!navigator.gpu) { $("status").textContent = "This browser has no WebGPU. Update Chrome and try again, or use a newer phone."; return; }
+  $("load").disabled = true;
+  $("send").disabled = true;
+  try {
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) throw new Error("No compatible graphics chip found");
+    const type = adapter.features.has("shader-f16") ? "q4f16_1" : "q4f32_1";
+    const webllm = await import("https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm");
+    if (engine) await engine.unload();
+    engine = await webllm.CreateMLCEngine(`${$("model").value}-${type}-MLC`, {
+      initProgressCallback: p => $("status").textContent = p.text
+    });
+    $("status").textContent = "Ready. Chats are processed on your phone.";
+    $("send").disabled = false;
+  } catch (e) {
+    engine = null;
+    $("status").textContent = "Could not start: " + e.message + ". Try the Light model and close other apps.";
+  }
+  $("load").disabled = false;
+};
+
+async function send(){
+  const text = $("input").value.trim();
+  if (!text || !engine || busy) return;
+  busy = true;
+  $("send").disabled = $("load").disabled = $("clear").disabled = true;
+  $("input").value = "";
+  bubble(text, true);
+  const out = bubble("Thinking…");
+  history.push({role:"user", content:text});
+  let reply = "";
+  try {
+    const stream = await engine.chat.completions.create({
+      messages:[system, ...history.slice(-8)], stream:true, max_tokens:512, temperature:0.6
+    });
+    for await (const part of stream) {
+      reply += part.choices[0]?.delta?.content || "";
+      out.textContent = reply;
+      $("chat").scrollTop = $("chat").scrollHeight;
+    }
+    history.push({role:"assistant", content:reply});
+  } catch (e) {
+    history.pop();
+    out.textContent = "Amie stopped: " + e.message + ". Tap Start Amie to reload.";
+  }
+  busy = false;
+  $("send").disabled = $("load").disabled = $("clear").disabled = false;
+}
+$("send").onclick = send;
+$("input").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } };
+$("clear").onclick = () => { history = []; $("chat").textContent = ""; hello(); };
+</script>
+</body>
+</html>
